@@ -1,0 +1,9 @@
+{
+  "name": "motion-render-worker",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.68",
+    "ssh2-sftp-client": "^11.0.0"
+  }
+}
