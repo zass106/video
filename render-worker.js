@@ -40,6 +40,25 @@ function drawRoundRect(ctx, x, y, w, h, r) {
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
 }
+function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center') {
+    if (!ctx || text === undefined || text === null) return;
+    const str = String(text);
+    let size = Math.max(12, Math.round(fontSize || 24));
+    ctx.save();
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.font = `${weight} ${size}px sans-serif`;
+    if (maxW && maxW > 0) {
+        const w = ctx.measureText(str).width;
+        if (w > maxW) {
+            size = Math.max(12, Math.floor(size * (maxW / w)));
+            ctx.font = `${weight} ${size}px sans-serif`;
+        }
+    }
+    ctx.fillText(str, x, y, maxW || undefined);
+    ctx.restore();
+}
+
 `;
 
 async function notifyServer(payload) {
