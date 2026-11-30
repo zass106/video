@@ -16,8 +16,8 @@ const CALLBACK_URL = process.env.CALLBACK_URL || '';
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || '';
 const RUN_URL = process.env.RUN_URL || '';
 
-const WIDTH = 3840;
-const HEIGHT = 2160;
+const WIDTH = 1920;
+const HEIGHT = 1080;
 const IS_4K = WIDTH >= 3840;
 const OUTPUT_FILE = '/tmp/render_2k.mp4';
 
