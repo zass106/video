@@ -3,23 +3,24 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const SftpClient = require('ssh2-sftp-client');
 
-// Muat font sistem Ubuntu (Liberation / DejaVu) agar tipografi tajam
 try { GlobalFonts.loadFontsFromDir('/usr/share/fonts'); } catch {}
 
 const JOB_ID = process.env.JOB_ID;
 const CODE_B64 = process.env.CODE_B64 || '';
-const TITLE = process.env.TITLE || 'Commercial Motion Graphic 2K';
+const TITLE = process.env.TITLE || 'Commercial Motion Graphic';
 const KEYWORDS = JSON.parse(process.env.KEYWORDS_JSON || '[]');
+const RESOLUTION = String(process.env.RESOLUTION || '1080p').toUpperCase();
 const DURATION = parseInt(process.env.DURATION, 10) || 15;
 const FPS = parseInt(process.env.FPS, 10) || 30;
 const CALLBACK_URL = process.env.CALLBACK_URL || '';
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || '';
 const RUN_URL = process.env.RUN_URL || '';
 
-const WIDTH = 1920;
-const HEIGHT = 1080;
-const IS_4K = WIDTH >= 3840;
-const OUTPUT_FILE = '/tmp/render_2k.mp4';
+const IS_4K = RESOLUTION === '4K' || RESOLUTION === '2160P';
+const WIDTH = IS_4K ? 3840 : 1920;
+const HEIGHT = IS_4K ? 2160 : 1080;
+const RES_LABEL = IS_4K ? '4K' : '1080p';
+const OUTPUT_FILE = '/tmp/render_output.mp4';
 
 const OUTER_HELPERS = `
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -59,7 +60,6 @@ function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'c
     ctx.fillText(str, x, y, maxW || undefined);
     ctx.restore();
 }
-
 `;
 
 async function notifyServer(payload) {
@@ -71,7 +71,7 @@ async function notifyServer(payload) {
                 'Content-Type': 'application/json',
                 'x-webhook-secret': WEBHOOK_SECRET
             },
-            body: JSON.stringify({ jobId: JOB_ID, runUrl: RUN_URL, ...payload })
+            body: JSON.stringify({ jobId: JOB_ID, runUrl: RUN_URL, resolution: RES_LABEL, ...payload })
         });
     } catch (err) {
         console.warn('[WEBHOOK] Gagal melapor ke server:', err.message);
@@ -99,7 +99,7 @@ async function renderToMP4(drawFn) {
         '-c:v', 'libx264',
         '-profile:v', 'high',
         '-level', IS_4K ? '5.1' : '4.2',
-        '-preset', 'medium',
+        '-preset', 'faster',
         '-b:v', targetBitrate,
         '-minrate', minBitrate,
         '-maxrate', maxBitrate,
@@ -113,24 +113,20 @@ async function renderToMP4(drawFn) {
         OUTPUT_FILE
     ], { stdio: ['pipe', 'inherit', 'inherit'] });
 
-
     const ffmpegExit = new Promise((resolve, reject) => {
         ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(`FFmpeg exit code ${code}`)));
         ffmpeg.on('error', reject);
     });
 
-    console.log(`[RENDER] Mulai merender ${totalFrames} frame (${WIDTH}x${HEIGHT} @ ${FPS}fps)...`);
+    console.log(`[RENDER] Mulai render ${RES_LABEL} (${WIDTH}x${HEIGHT} @ ${FPS}fps, ${totalFrames} frames)...`);
     const start = Date.now();
 
     for (let i = 0; i < totalFrames; i++) {
         ctx.clearRect(0, 0, WIDTH, HEIGHT);
-        drawFn(ctx, i / FPS, WIDTH, HEIGHT);
-
+        // Geser +2.5s agar thumbnail detik ke-5 Adobe jatuh di puncak visual (bukan di transisi)
         const shiftedTime = ((i / FPS) + 2.5) % DURATION;
         drawFn(ctx, shiftedTime, WIDTH, HEIGHT);
-        
 
-        // Ambil raw RGBA buffer langsung dari Skia canvas
         const frameBuf = typeof canvas.data === 'function'
             ? canvas.data()
             : Buffer.from(ctx.getImageData(0, 0, WIDTH, HEIGHT).data.buffer);
@@ -140,13 +136,25 @@ async function renderToMP4(drawFn) {
         }
 
         if (i % (FPS * 3) === 0) {
-            console.log(`[RENDER] Progress: ${Math.round((i / totalFrames) * 100)}% (${i}/${totalFrames})`);
+            console.log(`[RENDER] Progress ${RES_LABEL}: ${Math.round((i / totalFrames) * 100)}% (${i}/${totalFrames})`);
         }
     }
 
     ffmpeg.stdin.end();
     await ffmpegExit;
     console.log(`[RENDER] Selesai dalam ${((Date.now() - start) / 1000).toFixed(1)} detik.`);
+
+    // Verifikasi hasil akhir dengan ffprobe
+    try {
+        const probeOut = execFileSync('ffprobe', [
+            '-v', 'error',
+            '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height,codec_name,bit_rate,r_frame_rate',
+            '-of', 'default=noprint_wrappers=1',
+            OUTPUT_FILE
+        ], { encoding: 'utf8' });
+        console.log(`[FFPROBE]\n${probeOut.trim()}`);
+    } catch {}
 }
 
 function injectExif() {
@@ -178,22 +186,22 @@ async function uploadSFTP() {
     const remoteDir = (process.env.SFTP_REMOTE_PATH || '/').replace(/\/$/, '') || '/';
 
     if (!host || !username || !password) {
-        throw new Error('Secrets SFTP_HOST / SFTP_USER / SFTP_PASS belum diisi di GitHub Repository Secrets.');
+        throw new Error('Secrets SFTP_HOST / SFTP_USER / SFTP_PASS belum diisi di GitHub Secrets.');
     }
 
     const sftp = new SftpClient();
-    const safeTitle = TITLE.replace(/[^a-zA-Z0-9\s-_]/g, '').trim().replace(/\s+/g, '_').substring(0, 80) || 'motion_2k';
-    const remoteFile = `${remoteDir === '/' ? '' : remoteDir}/${safeTitle}_${Date.now()}.mp4`;
+    const safeTitle = TITLE.replace(/[^a-zA-Z0-9\s-_]/g, '').trim().replace(/\s+/g, '_').substring(0, 75) || 'motion';
+    const remoteFile = `${remoteDir === '/' ? '' : remoteDir}/${safeTitle}_${RES_LABEL}_${Date.now()}.mp4`;
 
     console.log(`[SFTP] Menghubungkan ke ${host}:${port}...`);
     await sftp.connect({ host, port, username, password, readyTimeout: 60000, keepaliveInterval: 10000 });
-    console.log(`[SFTP] Mengunggah ke ${remoteFile}...`);
+    console.log(`[SFTP] Mengunggah ${RES_LABEL} ke ${remoteFile}...`);
     await sftp.put(OUTPUT_FILE, remoteFile);
     const stat = await sftp.stat(remoteFile);
     await sftp.end();
 
     const fileSizeMB = (stat.size / (1024 * 1024)).toFixed(2);
-    console.log(`[SFTP] Sukses! Ukuran terverifikasi: ${fileSizeMB} MB`);
+    console.log(`[SFTP] Sukses! Ukuran: ${fileSizeMB} MB`);
     return { remotePath: remoteFile, fileSize: `${fileSizeMB} MB` };
 }
 
