@@ -47,12 +47,12 @@ function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'c
     ctx.save();
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
-    ctx.font = `${weight} ${size}px sans-serif`;
+    ctx.font = weight + ' ' + size + 'px sans-serif';
     if (maxW && maxW > 0) {
         const w = ctx.measureText(str).width;
         if (w > maxW) {
             size = Math.max(12, Math.floor(size * (maxW / w)));
-            ctx.font = `${weight} ${size}px sans-serif`;
+            ctx.font = weight + ' ' + size + 'px sans-serif';
         }
     }
     ctx.fillText(str, x, y, maxW || undefined);
