@@ -1,4 +1,4 @@
-name: Render 2K & Upload SFTP
+name: Render & Upload SFTP
 
 on:
   repository_dispatch:
@@ -17,22 +17,22 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          
 
       - name: Install FFmpeg, ExifTool & System Fonts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg libimage-exiftool-perl fonts-liberation fonts-dejavu-core
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg libimage-exiftool-perl fonts-liberation fonts-dejavu-core
 
       - name: Install Node dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Render 2K MP4 & Upload to Adobe Stock SFTP
+      - name: Render MP4 & Upload to Adobe Stock SFTP
         env:
           JOB_ID: ${{ github.event.client_payload.job_id }}
           CODE_B64: ${{ github.event.client_payload.code_b64 }}
           TITLE: ${{ github.event.client_payload.title }}
           KEYWORDS_JSON: ${{ github.event.client_payload.keywords_json }}
+          RESOLUTION: ${{ github.event.client_payload.resolution }}
           DURATION: ${{ github.event.client_payload.duration }}
           FPS: ${{ github.event.client_payload.fps }}
           CALLBACK_URL: ${{ github.event.client_payload.callback_url }}
