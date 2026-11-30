@@ -16,8 +16,9 @@ const CALLBACK_URL = process.env.CALLBACK_URL || '';
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || '';
 const RUN_URL = process.env.RUN_URL || '';
 
-const WIDTH = 2560;
-const HEIGHT = 1440;
+const WIDTH = 3840;
+const HEIGHT = 2160;
+const IS_4K = WIDTH >= 3840;
 const OUTPUT_FILE = '/tmp/render_2k.mp4';
 
 const OUTER_HELPERS = `
@@ -82,6 +83,11 @@ async function renderToMP4(drawFn) {
     const ctx = canvas.getContext('2d');
     const totalFrames = DURATION * FPS;
 
+    const targetBitrate = IS_4K ? '40M' : '22M';
+    const minBitrate = IS_4K ? '30M' : '18M';
+    const maxBitrate = IS_4K ? '55M' : '30M';
+    const bufSize = IS_4K ? '80M' : '40M';
+
     const ffmpeg = spawn('ffmpeg', [
         '-y',
         '-f', 'rawvideo',
@@ -91,14 +97,22 @@ async function renderToMP4(drawFn) {
         '-r', String(FPS),
         '-i', '-',
         '-c:v', 'libx264',
+        '-profile:v', 'high',
+        '-level', IS_4K ? '5.1' : '4.2',
         '-preset', 'medium',
-        '-crf', '20',
-        '-maxrate', '16M',
-        '-bufsize', '32M',
+        '-b:v', targetBitrate,
+        '-minrate', minBitrate,
+        '-maxrate', maxBitrate,
+        '-bufsize', bufSize,
         '-pix_fmt', 'yuv420p',
+        '-colorspace', 'bt709',
+        '-color_primaries', 'bt709',
+        '-color_trc', 'bt709',
+        '-an',
         '-movflags', '+faststart',
         OUTPUT_FILE
     ], { stdio: ['pipe', 'inherit', 'inherit'] });
+
 
     const ffmpegExit = new Promise((resolve, reject) => {
         ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(`FFmpeg exit code ${code}`)));
@@ -111,6 +125,10 @@ async function renderToMP4(drawFn) {
     for (let i = 0; i < totalFrames; i++) {
         ctx.clearRect(0, 0, WIDTH, HEIGHT);
         drawFn(ctx, i / FPS, WIDTH, HEIGHT);
+
+        const shiftedTime = ((i / FPS) + 2.5) % DURATION;
+        drawFn(ctx, shiftedTime, WIDTH, HEIGHT);
+        
 
         // Ambil raw RGBA buffer langsung dari Skia canvas
         const frameBuf = typeof canvas.data === 'function'
