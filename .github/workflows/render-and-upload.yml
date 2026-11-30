@@ -1,4 +1,4 @@
-name: Render & Upload SFTP
+name: Render & Upload Adobe Stock
 
 on:
   repository_dispatch:
@@ -32,9 +32,9 @@ jobs:
           CODE_B64: ${{ github.event.client_payload.code_b64 }}
           TITLE: ${{ github.event.client_payload.title }}
           KEYWORDS_JSON: ${{ github.event.client_payload.keywords_json }}
-          RESOLUTION: ${{ github.event.client_payload.resolution }}
           DURATION: ${{ github.event.client_payload.duration }}
           FPS: ${{ github.event.client_payload.fps }}
+          RESOLUTION: ${{ github.event.client_payload.resolution }}
           CALLBACK_URL: ${{ github.event.client_payload.callback_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
