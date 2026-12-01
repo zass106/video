@@ -44,22 +44,29 @@ function drawRoundRect(ctx, x, y, w, h, r) {
 }
 function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center') {
     if (!ctx || text === undefined || text === null) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const str = String(text);
-    let size = Math.max(12, Math.round(fontSize || 24));
+    const targetSize = (typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize > 0)
+        ? fontSize
+        : (maxW && maxW > 0 ? maxW * 0.15 : 24);
+    const BASE_PX = 100;
     ctx.save();
+    ctx.translate(x, y);
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
-    ctx.font = weight + ' ' + size + 'px sans-serif';
+    ctx.font = weight + ' ' + BASE_PX + 'px sans-serif';
+    let scale = targetSize / BASE_PX;
     if (maxW && maxW > 0) {
-        const w = ctx.measureText(str).width;
-        if (w > maxW) {
-            size = Math.max(12, Math.floor(size * (maxW / w)));
-            ctx.font = weight + ' ' + size + 'px sans-serif';
+        const measured = ctx.measureText(str).width;
+        if (measured > 0 && measured * scale > maxW) {
+            scale = maxW / measured;
         }
     }
-    ctx.fillText(str, x, y, maxW || undefined);
+    ctx.scale(scale, scale);
+    ctx.fillText(str, 0, 0);
     ctx.restore();
 }
+
 `;
 
 async function notifyServer(payload) {
