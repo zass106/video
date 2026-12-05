@@ -76,7 +76,6 @@ function drawRoundRect(ctx, x, y, w, h, r) {
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
 }
-function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center') {
 function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center', opts = null) {
     if (!ctx || text === undefined || text === null) return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
