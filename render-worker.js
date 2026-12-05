@@ -43,32 +43,199 @@ function drawRoundRect(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center') {
+function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center', opts = null) {
     if (!ctx || text === undefined || text === null) return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const str = String(text);
+    if (!str.length) return;
+
+    const PRESETS = {
+        'luxury-gold': {
+            family: 'Cinzel', tracking: 0.12,
+            fill: ['#FFF9D6', '#FFD700', '#C58B12'],
+            stroke: '#1A1104', strokeWidth: 0.05,
+            glowColor: 'rgba(255, 215, 0, 0.55)', glowBlur: 0.30,
+            shadowColor: 'rgba(0,0,0,0.75)', shadowBlur: 0.14, shadowOffsetY: 0.07
+        },
+        'editorial-serif': {
+            family: 'Playfair Display', tracking: 0.06,
+            fill: ['#FFFFFF', '#FDE68A', '#F59E0B'],
+            stroke: '#0F172A', strokeWidth: 0.045,
+            shadowColor: 'rgba(0,0,0,0.7)', shadowBlur: 0.16, shadowOffsetY: 0.06
+        },
+        'promo-3d': {
+            family: 'Bebas Neue', tracking: 0.06,
+            fill: ['#FFFFFF', '#FFE866', '#FFB800'],
+            stroke: '#14081A', strokeWidth: 0.08,
+            extrude: 6, extrudeColor: '#B80D3C',
+            shadowColor: 'rgba(0,0,0,0.7)', shadowBlur: 0.18, shadowOffsetY: 0.10
+        },
+        'bold-modern': {
+            family: 'Montserrat', tracking: 0.08,
+            fill: ['#FFFFFF', '#E2E8F0'],
+            stroke: '#090D18', strokeWidth: 0.06,
+            shadowColor: 'rgba(0,0,0,0.65)', shadowBlur: 0.16, shadowOffsetY: 0.06
+        },
+        'cyber-neon': {
+            family: 'Orbitron', tracking: 0.10,
+            fill: ['#E0FFFF', '#00F5D4', '#00B0FF'],
+            stroke: '#04121E', strokeWidth: 0.05,
+            glowColor: 'rgba(0, 245, 212, 0.75)', glowBlur: 0.35
+        },
+        'festive-script': {
+            family: 'Pacifico', tracking: 0.02,
+            fill: ['#FFF9E6', '#FFD166', '#FF9F1C'],
+            stroke: '#24101E', strokeWidth: 0.06,
+            glowColor: 'rgba(255, 209, 102, 0.45)', glowBlur: 0.24,
+            shadowColor: 'rgba(0,0,0,0.65)', shadowBlur: 0.15, shadowOffsetY: 0.07
+        }
+    };
+
+    let cfg = {};
+    if (typeof opts === 'string' && PRESETS[opts]) {
+        cfg = Object.assign({}, PRESETS[opts]);
+    } else if (opts && typeof opts === 'object') {
+        const basePreset = (typeof opts.preset === 'string' && PRESETS[opts.preset]) ? PRESETS[opts.preset] : {};
+        cfg = Object.assign({}, basePreset, opts);
+    } else {
+        cfg = {
+            family: 'Montserrat',
+            tracking: 0.07,
+            stroke: 'rgba(6, 10, 18, 0.85)',
+            strokeWidth: 0.05,
+            shadowColor: 'rgba(0,0,0,0.6)',
+            shadowBlur: 0.15,
+            shadowOffsetY: 0.06
+        };
+    }
+
+    const family = cfg.family || 'Montserrat';
+    const fontStyle = cfg.italic ? 'italic ' : '';
+    const fontWeight = (family === 'Bebas Neue' || family === 'Pacifico') ? '400' : String(weight || '800');
     const targetSize = (typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize > 0)
         ? fontSize
         : (maxW && maxW > 0 ? maxW * 0.15 : 24);
     const BASE_PX = 100;
+    const tracking = (typeof cfg.tracking === 'number' && Number.isFinite(cfg.tracking)) ? cfg.tracking : 0.05;
+    const gap = BASE_PX * tracking;
+
     ctx.save();
     ctx.translate(x, y);
-    ctx.textAlign = align;
     ctx.textBaseline = 'middle';
-    ctx.font = weight + ' ' + BASE_PX + 'px sans-serif';
-    let scale = targetSize / BASE_PX;
-    if (maxW && maxW > 0) {
-        const measured = ctx.measureText(str).width;
-        if (measured > 0 && measured * scale > maxW) {
-            scale = maxW / measured;
+    ctx.font = fontStyle + fontWeight + ' ' + BASE_PX + 'px "' + family + '", sans-serif';
+
+    const chars = Array.from(str);
+    const useCharDraw = tracking > 0.001 && family !== 'Pacifico';
+    const charWidths = [];
+    let totalW = 0;
+
+    if (useCharDraw) {
+        for (let i = 0; i < chars.length; i++) {
+            const cw = ctx.measureText(chars[i]).width || (BASE_PX * 0.5);
+            charWidths.push(cw);
+            totalW += cw;
         }
+        if (chars.length > 1) totalW += gap * (chars.length - 1);
+    } else {
+        totalW = ctx.measureText(str).width || (BASE_PX * str.length * 0.55);
+    }
+
+    let scale = targetSize / BASE_PX;
+    if (maxW && maxW > 0 && totalW > 0 && totalW * scale > maxW) {
+        scale = maxW / totalW;
     }
     ctx.scale(scale, scale);
-    ctx.fillText(str, 0, 0);
+
+    // Ukuran piksel aktual di kanvas agar blur & shadow proporsional di 720p, 1080p, dan 4K
+    const actualPx = BASE_PX * scale;
+
+    const drawPass = (mode, ox, oy) => {
+        if (useCharDraw) {
+            let startX = (align === 'left' || align === 'start') ? 0 : ((align === 'right' || align === 'end') ? -totalW : -totalW / 2);
+            ctx.textAlign = 'center';
+            for (let i = 0; i < chars.length; i++) {
+                const cx = startX + charWidths[i] / 2 + ox;
+                if (mode === 'stroke') ctx.strokeText(chars[i], cx, oy);
+                else ctx.fillText(chars[i], cx, oy);
+                startX += charWidths[i] + gap;
+            }
+        } else {
+            ctx.textAlign = align;
+            if (mode === 'stroke') ctx.strokeText(str, ox, oy);
+            else ctx.fillText(str, ox, oy);
+        }
+    };
+
+    const resolveFill = () => {
+        if (Array.isArray(cfg.fill) && cfg.fill.length >= 2) {
+            const g = ctx.createLinearGradient(0, -BASE_PX * 0.52, 0, BASE_PX * 0.52);
+            for (let i = 0; i < cfg.fill.length; i++) {
+                g.addColorStop(i / (cfg.fill.length - 1), cfg.fill[i]);
+            }
+            return g;
+        }
+        if (typeof cfg.fill === 'string' && cfg.fill) return cfg.fill;
+        return ctx.fillStyle;
+    };
+
+    const mainFill = resolveFill();
+
+    // 1. Outer Glow
+    if (cfg.glowColor && cfg.glowBlur > 0) {
+        ctx.save();
+        ctx.shadowColor = cfg.glowColor;
+        ctx.shadowBlur = actualPx * cfg.glowBlur;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.fillStyle = mainFill;
+        drawPass('fill', 0, 0);
+        ctx.restore();
+    }
+
+    // 2. 3D Extrusion
+    const extrudeSteps = Math.max(0, Math.min(12, Math.round(cfg.extrude || 0)));
+    if (extrudeSteps > 0) {
+        ctx.save();
+        ctx.fillStyle = cfg.extrudeColor || '#1A0A1E';
+        for (let d = extrudeSteps; d >= 1; d--) {
+            drawPass('fill', d * 1.3, d * 1.7);
+        }
+        ctx.restore();
+    }
+
+    // 3. Stroke Outline
+    if (cfg.stroke && cfg.strokeWidth > 0) {
+        ctx.save();
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = cfg.stroke;
+        ctx.lineWidth = BASE_PX * cfg.strokeWidth;
+        if (cfg.shadowColor && extrudeSteps === 0) {
+            ctx.shadowColor = cfg.shadowColor;
+            ctx.shadowBlur = actualPx * (cfg.shadowBlur || 0.14);
+            ctx.shadowOffsetX = actualPx * (cfg.shadowOffsetX || 0);
+            ctx.shadowOffsetY = actualPx * (cfg.shadowOffsetY || 0.06);
+        }
+        drawPass('stroke', 0, 0);
+        ctx.restore();
+    }
+
+    // 4. Main Fill (Gradient / Solid + Drop Shadow)
+    ctx.save();
+    if (cfg.shadowColor && !(cfg.stroke && cfg.strokeWidth > 0)) {
+        ctx.shadowColor = cfg.shadowColor;
+        ctx.shadowBlur = actualPx * (cfg.shadowBlur || 0.14);
+        ctx.shadowOffsetX = actualPx * (cfg.shadowOffsetX || 0);
+        ctx.shadowOffsetY = actualPx * (cfg.shadowOffsetY || 0.06);
+    }
+    ctx.fillStyle = mainFill;
+    drawPass('fill', 0, 0);
+    ctx.restore();
+
     ctx.restore();
 }
 
 `;
-
 async function notifyServer(payload) {
     if (!CALLBACK_URL) return;
     try {
