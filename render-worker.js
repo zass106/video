@@ -4,6 +4,40 @@ const fs = require('fs');
 const SftpClient = require('ssh2-sftp-client');
 
 try { GlobalFonts.loadFontsFromDir('/usr/share/fonts'); } catch {}
+async function loadGoogleFonts() {
+    const fontDir = '/tmp/qms-fonts';
+    if (!fs.existsSync(fontDir)) fs.mkdirSync(fontDir, { recursive: true });
+    const cssUrl = 'https://fonts.googleapis.com/css?family=Cinzel:700,900|Playfair+Display:700,900|Bebas+Neue|Montserrat:800,900|Orbitron:700,900|Pacifico';
+    try {
+        console.log('[FONTS] Memuat 6 font komersial dari Google Fonts...');
+        const res = await fetch(cssUrl, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_8; en-us) AppleWebKit/533.21.1 (KHTML, like Gecko) Version/5.0.5 Safari/533.21.1'
+            }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const css = await res.text();
+        const blocks = css.match(/@font-face\s*\{[^}]+\}/g) || [];
+        let loaded = 0;
+        for (let i = 0; i < blocks.length; i++) {
+            const famMatch = /font-family:\s*['"]([^'"]+)['"]/i.exec(blocks[i]);
+            const urlMatch = /url\((https?:\/\/[^)]+)\)/i.exec(blocks[i]);
+            if (!famMatch || !urlMatch) continue;
+            const family = famMatch[1].trim();
+            const fontUrl = urlMatch[1].replace(/['"]/g, '').trim();
+            const ext = fontUrl.endsWith('.otf') ? '.otf' : '.ttf';
+            const filePath = `${fontDir}/${family.replace(/\s+/g, '_')}_${i}${ext}`;
+            const fRes = await fetch(fontUrl);
+            if (!fRes.ok) continue;
+            fs.writeFileSync(filePath, Buffer.from(await fRes.arrayBuffer()));
+            GlobalFonts.registerFromPath(filePath, family);
+            loaded++;
+        }
+        console.log(`[FONTS] ${loaded} varian font komersial siap digunakan.`);
+    } catch (err) {
+        console.warn('[FONTS] Gagal memuat Google Fonts (fallback sistem):', err.message);
+    }
+}
 
 const JOB_ID = process.env.JOB_ID;
 const CODE_B64 = process.env.CODE_B64 || '';
@@ -371,6 +405,7 @@ async function uploadSFTP() {
 
 (async () => {
     try {
+        await loadGoogleFonts();
         const jsCode = Buffer.from(CODE_B64, 'base64').toString('utf8');
         const drawFn = new Function(`
             ${OUTER_HELPERS}
@@ -379,7 +414,7 @@ async function uploadSFTP() {
                 return draw;
             })();
         `)();
-
+        
         await renderToMP4(drawFn);
         injectExif();
         const result = await uploadSFTP();
