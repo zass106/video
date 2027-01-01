@@ -67,7 +67,8 @@ const easeInOutSine = x => -(Math.cos(Math.PI * clamp(x, 0, 1)) - 1) / 2;
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return x - Math.floor(x); };
 function drawRoundRect(ctx, x, y, w, h, r) {
     if (!ctx || typeof ctx.beginPath !== 'function') return;
-    r = Math.max(0, Math.min(r || 0, Math.min(Math.abs(w), Math.abs(h)) / 2));
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return;
+    r = Number.isFinite(r) ? Math.max(0, Math.min(r, Math.min(Math.abs(w), Math.abs(h)) / 2)) : 0;
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -76,6 +77,7 @@ function drawRoundRect(ctx, x, y, w, h, r) {
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
 }
+
 function drawFitText(ctx, text, x, y, maxW, fontSize, weight = '800', align = 'center', opts = null) {
     if (!ctx || text === undefined || text === null) return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -284,12 +286,159 @@ async function notifyServer(payload) {
         console.warn('[WEBHOOK] Gagal melapor ke server:', err.message);
     }
 }
+function wrapSafeCtx(rawCtx) {
+    const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+    const allNum = (...vals) => vals.every(isNum);
+
+    const wrapGrad = (g) => {
+        if (!g || typeof g.addColorStop !== 'function') return g;
+        const origAdd = g.addColorStop.bind(g);
+        g.addColorStop = (offset, color) => {
+            const safeOff = isNum(offset) ? Math.max(0, Math.min(1, offset)) : 0;
+            try { origAdd(safeOff, String(color || '#000000')); } catch {}
+        };
+        return g;
+    };
+
+    return new Proxy(rawCtx, {
+        get(target, prop) {
+            const val = target[prop];
+            if (typeof val !== 'function') return val;
+
+            if (prop === 'arc') {
+                return (x, y, r, s, e, ccw) => {
+                    if (!allNum(x, y, r, s, e) || r <= 0) return;
+                    return val.call(target, x, y, r, s, e, Boolean(ccw));
+                };
+            }
+            if (prop === 'ellipse') {
+                return (x, y, rx, ry, rot, s, e, ccw) => {
+                    if (!allNum(x, y, rx, ry, rot, s, e) || rx <= 0 || ry <= 0) return;
+                    return val.call(target, x, y, rx, ry, rot, s, e, Boolean(ccw));
+                };
+            }
+            if (prop === 'arcTo') {
+                return (x1, y1, x2, y2, r) => {
+                    if (!allNum(x1, y1, x2, y2, r) || r < 0) return;
+                    return val.call(target, x1, y1, x2, y2, r);
+                };
+            }
+            if (prop === 'moveTo' || prop === 'lineTo' || prop === 'translate') {
+                return (x, y) => {
+                    if (!allNum(x, y)) return;
+                    return val.call(target, x, y);
+                };
+            }
+            if (prop === 'rotate') {
+                return (angle) => {
+                    if (!isNum(angle)) return;
+                    return val.call(target, angle);
+                };
+            }
+            if (prop === 'scale') {
+                return (sx, sy) => {
+                    if (!allNum(sx, sy) || Math.abs(sx) < 1e-5 || Math.abs(sy) < 1e-5) return;
+                    return val.call(target, sx, sy);
+                };
+            }
+            if (prop === 'rect' || prop === 'fillRect' || prop === 'strokeRect' || prop === 'clearRect') {
+                return (x, y, w, h) => {
+                    if (!allNum(x, y, w, h)) return;
+                    return val.call(target, x, y, w, h);
+                };
+            }
+            if (prop === 'roundRect') {
+                return (x, y, w, h, radii) => {
+                    if (!allNum(x, y, w, h)) return;
+                    if (typeof radii === 'number' && !isNum(radii)) radii = 0;
+                    return val.call(target, x, y, w, h, radii);
+                };
+            }
+            if (prop === 'bezierCurveTo') {
+                return (a, b, c, d, e, f) => {
+                    if (!allNum(a, b, c, d, e, f)) return;
+                    return val.call(target, a, b, c, d, e, f);
+                };
+            }
+            if (prop === 'quadraticCurveTo') {
+                return (a, b, c, d) => {
+                    if (!allNum(a, b, c, d)) return;
+                    return val.call(target, a, b, c, d);
+                };
+            }
+            if (prop === 'transform' || prop === 'setTransform') {
+                return (...args) => {
+                    if (args.length >= 6 && !allNum(...args.slice(0, 6))) return;
+                    return val.apply(target, args);
+                };
+            }
+            if (prop === 'fillText' || prop === 'strokeText') {
+                return (text, x, y, maxW) => {
+                    if (text === undefined || text === null || !allNum(x, y)) return;
+                    if (maxW !== undefined) {
+                        if (!isNum(maxW) || maxW <= 0) return;
+                        return val.call(target, String(text), x, y, maxW);
+                    }
+                    return val.call(target, String(text), x, y);
+                };
+            }
+            if (prop === 'createLinearGradient') {
+                return (x0, y0, x1, y1) => wrapGrad(
+                    allNum(x0, y0, x1, y1) ? val.call(target, x0, y0, x1, y1) : val.call(target, 0, 0, 1, 1)
+                );
+            }
+            if (prop === 'createRadialGradient') {
+                return (x0, y0, r0, x1, y1, r1) => {
+                    if (!allNum(x0, y0, r0, x1, y1, r1)) return wrapGrad(val.call(target, 0, 0, 0, 0, 0, 1));
+                    return wrapGrad(val.call(target, x0, y0, Math.max(0, r0), x1, y1, Math.max(0.001, r1)));
+                };
+            }
+            if (prop === 'createConicGradient') {
+                return (startAngle, x, y) => wrapGrad(
+                    allNum(startAngle, x, y) ? val.call(target, startAngle, x, y) : val.call(target, 0, 0, 0)
+                );
+            }
+            if (prop === 'setLineDash') {
+                return (segs) => {
+                    if (!Array.isArray(segs)) return val.call(target, []);
+                    const clean = segs.filter(n => isNum(n) && n >= 0.5);
+                    return val.call(target, clean.length ? clean : []);
+                };
+            }
+            return val.bind(target);
+        },
+        set(target, prop, value) {
+            if (prop === 'shadowBlur') {
+                target[prop] = isNum(value) ? Math.max(0, Math.min(120, value)) : 0;
+                return true;
+            }
+            if (prop === 'shadowOffsetX' || prop === 'shadowOffsetY' || prop === 'lineDashOffset') {
+                target[prop] = isNum(value) ? value : 0;
+                return true;
+            }
+            if (prop === 'lineWidth') {
+                if (isNum(value) && value > 0) target[prop] = Math.min(500, value);
+                return true;
+            }
+            if (prop === 'globalAlpha') {
+                if (isNum(value)) target[prop] = Math.max(0, Math.min(1, value));
+                return true;
+            }
+            if (prop === 'miterLimit') {
+                if (isNum(value) && value > 0) target[prop] = value;
+                return true;
+            }
+            target[prop] = value;
+            return true;
+        }
+    });
+}
 
 async function renderToMP4(drawFn) {
-    const canvas = createCanvas(WIDTH, HEIGHT);
+        const canvas = createCanvas(WIDTH, HEIGHT);
     const ctx = canvas.getContext('2d');
+    const safeCtx = wrapSafeCtx(ctx);
     const totalFrames = DURATION * FPS;
-
     const targetBitrate = IS_4K ? '40M' : '22M';
     const minBitrate = IS_4K ? '30M' : '18M';
     const maxBitrate = IS_4K ? '55M' : '30M';
@@ -333,8 +482,7 @@ async function renderToMP4(drawFn) {
         ctx.clearRect(0, 0, WIDTH, HEIGHT);
         // Geser fase +2.5 detik agar thumbnail detik ke-5 Adobe Stock selalu di puncak visual
         const shiftedTime = ((i / FPS) + 2.5) % DURATION;
-        drawFn(ctx, shiftedTime, WIDTH, HEIGHT);
-
+                drawFn(safeCtx, shiftedTime, WIDTH, HEIGHT);
         const frameBuf = typeof canvas.data === 'function'
             ? canvas.data()
             : Buffer.from(ctx.getImageData(0, 0, WIDTH, HEIGHT).data.buffer);
